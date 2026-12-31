@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>身體記錄系統</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --ink:#1f2933; --muted:#66727f; --line:#dde3e9; --accent:#2f6f5e; --warn:#a4510b; --bad:#a12a2a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14181c; --card:#1d2329; --ink:#e6eaee; --muted:#9aa6b2; --line:#323a43; --accent:#5fb89e; --warn:#e3a35b; --bad:#ee8080; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 system-ui, "Microsoft JhengHei", sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.35rem; margin:8px 0; }
+  h2 { font-size:1.05rem; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:12px 0; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  pre { white-space:pre-wrap; font:inherit; font-size:.9rem; margin:8px 0 0; }
+  nav { display:flex; flex-wrap:wrap; gap:6px; }
+  button, input, select { font:inherit; color:inherit; border:1px solid var(--line); border-radius:8px; background:var(--card); padding:7px 12px; }
+  button { cursor:pointer; }
+  button.primary, nav button[aria-selected="true"] { background:var(--accent); border-color:var(--accent); color:var(--card); }
+  button.danger { color:var(--bad); }
+  input, select { width:100%; }
+  input[type="checkbox"] { width:auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px; }
+  label { display:block; font-size:.9rem; color:var(--muted); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .row > input[type="date"] { width:auto; }
+  .bar { height:10px; background:var(--line); border-radius:6px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--accent); }
+  .meter { margin:10px 0; }
+  .meter div:first-child { display:flex; justify-content:space-between; flex-wrap:wrap; }
+  .warn { color:var(--warn); }
+  li { margin:4px 0; }
+  li button { padding:2px 8px; margin-left:8px; font-size:.85rem; }
+  #message { position:sticky; top:0; z-index:1; border-color:var(--accent); }
+  #message.error { border-color:var(--bad); color:var(--bad); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>身體記錄系統</h1>
+  <pre class="muted" id="header"></pre>
+  <div class="card" id="message" role="status" hidden></div>
+  <nav id="tabs"></nav>
+
+  <section data-tab="today">
+    <div class="card">
+      <div class="row">
+        <button type="button" id="prev" aria-label="前一天">‹</button>
+        <input type="date" id="date" aria-label="日期">
+        <button type="button" id="next" aria-label="後一天">›</button>
+        <button type="button" id="goToday">今天</button>
+        <label class="row"><input type="checkbox" id="cheat"> 作弊日</label>
+      </div>
+    </div>
+    <div class="card" id="summary">
+      <h2>摘要</h2>
+      <div id="meters"></div>
+      <p id="verdict"></p>
+      <ul class="warn" id="warnings"></ul>
+      <details id="detailsBox"><summary>完整說明</summary><pre id="detail"></pre></details>
+    </div>
+    <div id="logForms">
+      <form class="card" id="food">
+        <h2>記飲食</h2>
+        <p class="muted">只填這次吃的量。熱量留空會由三大營養素換算。</p>
+        <div class="grid">
+          <label>熱量 kcal<input name="kcal" type="number" step="any" min="0"></label>
+          <label>蛋白質 g<input name="protein" type="number" step="any" min="0"></label>
+          <label>脂肪 g<input name="fat" type="number" step="any" min="0"></label>
+          <label>碳水 g<input name="carbs" type="number" step="any" min="0"></label>
+        </div>
+        <button class="primary">記下來</button>
+      </form>
+      <form class="card" id="exercise">
+        <h2>記運動</h2>
+        <div class="grid">
+          <label>有氧分鐘數<input name="minutes" type="number" step="any" min="0" max="600"></label>
+          <label>有氧類型<select name="cardio" id="cardio"></select></label>
+        </div>
+        <p class="muted">重訓部位 (沒練的留「沒練」)</p>
+        <div class="grid" id="lifting"></div>
+        <button class="primary">記下來</button>
+      </form>
+      <form class="card" id="weight">
+        <h2>記體重</h2>
+        <p class="muted">建議早上起床、如廁後、進食前量。</p>
+        <div class="row">
+          <label>體重 kg<input name="weight" type="number" step="any" min="30" max="250" required></label>
+          <button class="primary">記下來</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>這一天的記錄</h2>
+      <ul id="entries"></ul>
+    </div>
+  </section>
+
+  <section data-tab="profile" hidden>
+    <form class="card" id="profile">
+      <h2>個人資料</h2>
+      <div class="grid">
+        <label>性別<select name="sex"><option>男</option><option>女</option></select></label>
+        <label>年齡<input name="age" type="number" step="any" required></label>
+        <label>身高 cm<input name="height_cm" type="number" step="any" required></label>
+        <label>體重 kg<input name="weight_kg" type="number" step="any" required></label>
+        <label>目前體脂率 %<input name="body_fat" type="number" step="any" required></label>
+        <label>日常活動量 (不含運動)<select name="activity" id="activity"></select></label>
+        <label class="noGoal">目標體脂率 %<input name="target_body_fat" type="number" step="any"></label>
+        <label class="noGoal">每日熱量赤字 kcal (建議 200-500)<input name="deficit" type="number" step="any"></label>
+      </div>
+      <button class="primary">儲存</button>
+    </form>
+  </section>
+
+  <section data-tab="goal" hidden>
+    <form class="card" id="goal">
+      <h2>目標設定</h2>
+      <p class="muted">只要填一個目標，其他由程式推算。先按「推算」，確認後再儲存。</p>
+      <div class="grid">
+        <label>目標方向<select name="direction">
+          <option value="lose">減脂</option><option value="maintain">維持</option><option value="gain">增肌</option></select></label>
+        <label>要填哪一個<select name="metric">
+          <option value="weight">目標體重</option><option value="body_fat">目標體脂率</option><option value="lean">目標肌肉量</option></select></label>
+        <label id="kindBox">報告上的哪一種<select name="kind" id="kind"></select></label>
+        <label id="muscleBox">目前的數字 kg (同一台機器)<input name="muscle_now" type="number" step="any"></label>
+        <label>目標數字<input name="value" type="number" step="any" required></label>
+        <label id="shapeBox">體態類型<select name="shape" id="shape"></select></label>
+      </div>
+      <button class="primary">推算</button>
+      <div id="previewBox" hidden>
+        <hr>
+        <p class="muted" id="reason"></p>
+        <div class="grid">
+          <label>目標體重 kg<input name="weight_kg" type="number" step="any"></label>
+          <label>目標體脂率 %<input name="body_fat" type="number" step="any"></label>
+          <label id="paceBox"><span id="paceLabel"></span><input name="pace" type="number" step="any"></label>
+        </div>
+        <p id="description"></p>
+        <p id="daily"></p>
+        <ul class="warn" id="goalNotes"></ul>
+        <div class="row">
+          <button type="button" id="recalc">用上面的數字重算</button>
+          <button type="button" class="primary" id="saveGoal">儲存目標</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <section data-tab="coach" hidden>
+    <form class="card" id="coach">
+      <h2>教練目標</h2>
+      <p class="muted">填入教練給的每日數字，會取代公式算出的目標。</p>
+      <div class="grid">
+        <label>熱量 kcal<input name="kcal" type="number" step="any" required></label>
+        <label>蛋白質 g<input name="protein" type="number" step="any" required></label>
+        <label>脂肪 g<input name="fat" type="number" step="any" required></label>
+        <label>碳水 g<input name="carbs" type="number" step="any" required></label>
+      </div>
+      <div class="row">
+        <button class="primary">儲存</button>
+        <button type="button" id="clearCoach">清除，改回公式計算</button>
+      </div>
+    </form>
+  </section>
+
+  <section data-tab="knowledge" hidden><div id="topics"></div></section>
+
+  <section data-tab="data" hidden>
+    <div class="card">
+      <h2>匯出 Excel</h2>
+      <button type="button" class="primary" id="export">匯出並下載</button>
+    </div>
+    <div class="card">
+      <h2>清空記錄</h2>
+      <p class="muted">飲食、運動、體重和作弊日會改名備份，個人資料保留。</p>
+      <button type="button" class="danger" id="clear">清空記錄</button>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const TABS = { today: "記錄", profile: "個人資料", goal: "目標", coach: "教練目標", knowledge: "身體知識", data: "匯出/清空" };
+let state = null;
+let selected = "";   // 空字串代表今天
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function say(text, isError) {
+  const box = $("message");
+  box.textContent = text;
+  box.className = "card" + (isError ? " error" : "");
+  box.hidden = false;
+  box.scrollIntoView({ block: "nearest" });
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (err) {
+    throw new Error("連不到程式，請確認 web_app.py 還開著");
+  }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+/* 送出後顯示訊息並重新讀取；失敗時保留欄位內容 */
+async function send(path, body, form) {
+  try {
+    const data = await api(path, body);
+    say([data.message, ...(data.notes || []).map((n) => "！" + n)].join("\n"));
+    $("message").style.whiteSpace = "pre-wrap";
+    if (form) form.reset();
+    await load();
+    return data;
+  } catch (err) {
+    say(err.message, true);
+    return null;
+  }
+}
+
+function fields(form) {
+  return Object.fromEntries(new FormData(form).entries());
+}
+
+function fill(select, options) {
+  const value = select.value;
+  select.replaceChildren(...Object.entries(options).map(([key, name]) => new Option(name, key)));
+  if (value in options) select.value = value;
+}
+
+function show(tab) {
+  document.querySelectorAll("section[data-tab]").forEach((s) => { s.hidden = s.dataset.tab !== tab; });
+  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  $("message").hidden = true;
+}
+
+function meter(label, got, goal, unit, isFloor) {
+  const left = Math.round(goal - got);
+  let status = left >= 0 ? `還可吃 ${left}${unit}` : `比目標多 ${-left}${unit}`;
+  if (isFloor) status = left > 0 ? `還差 ${left}${unit}` : "已達標";
+  const box = el("div", undefined, "meter");
+  const top = el("div");
+  top.append(el("span", `${label} ${Math.round(got)} / ${Math.round(goal)}${unit}`), el("span", status, "muted"));
+  const bar = el("div", undefined, "bar");
+  const inner = el("i");
+  inner.style.width = `${goal > 0 ? Math.min(100, (got / goal) * 100) : 0}%`;
+  bar.append(inner);
+  box.append(top, bar);
+  return box;
+}
+
+function renderDay() {
+  const day = state.day;
+  $("date").value = day.date;
+  $("cheat").checked = day.cheat;
+  $("logForms").hidden = day.future || !state.has_profile;
+  const meters = [];
+  if (!day.future) {
+    for (const [key, label, unit] of [["kcal", "熱量", "kcal"], ["protein", "蛋白質", "g"], ["fat", "脂肪", "g"], ["carbs", "碳水", "g"]]) {
+      meters.push(meter(label, day.total[key], day.target[key], unit, key === "protein" || key === "fat"));
+    }
+    meters.push(el("p", `運動消耗 ${Math.round(day.total.burn)} kcal，總消耗 ${Math.round(day.expenditure)} kcal；7 天內重訓 ${day.lift_days} 天` +
+      (day.weight ? `；當天體重 ${day.weight} kg` : ""), "muted"));
+  }
+  $("meters").replaceChildren(...meters);
+  $("verdict").textContent = day.future ? "" : "判定：" + day.verdict;
+  $("warnings").replaceChildren(...(day.warnings || []).map((w) => el("li", w)));
+  $("detail").textContent = day.text;
+  $("detailsBox").open = day.future || day.cheat;
+
+  const items = day.entries.map((r, index) => {
+    const what = r.exercise || `熱量 ${Math.round(r.kcal)} / 蛋白質 ${r.protein} / 脂肪 ${r.fat} / 碳水 ${r.carbs}`;
+    const item = el("li", `${r.time}　${what}`);
+    const button = el("button", "刪除", "danger");
+    button.type = "button";
+    button.onclick = () => {
+      if (confirm(`確定刪除這筆？\n${r.time} ${what}`)) send("/api/delete", { date: day.date, index, entry: r });
+    };
+    item.append(button);
+    return item;
+  });
+  $("entries").replaceChildren(...(items.length ? items : [el("li", "沒有飲食或運動記錄")]));
+}
+
+function renderForms() {
+  const p = state.profile;
+  const form = $("profile");
+  const activities = { "1.2": "久坐", "1.35": "常走動或站立", "1.5": "體力勞動" };
+  if (!(String(p.activity) in activities)) activities[String(p.activity)] = `維持 ${p.activity}`;
+  fill($("activity"), activities);
+  for (const name of ["sex", "age", "height_cm", "weight_kg", "body_fat", "activity", "target_body_fat", "deficit"]) {
+    form.elements[name].value = String(p[name]);
+  }
+  document.querySelectorAll(".noGoal").forEach((node) => { node.hidden = Boolean(p.goal); });
+  const coach = p.coach_target || {};
+  for (const name of ["kcal", "protein", "fat", "carbs"]) $("coach").elements[name].value = coach[name] ?? "";
+  $("clearCoach").hidden = !p.coach_target;
+
+  fill($("cardio"), state.options.cardio);
+  if (!$("lifting").children.length) {
+    $("lifting").append(...Object.entries(state.options.lifting).map(([part, name]) => {
+      const label = el("label", name);
+      const select = el("select");
+      select.dataset.part = part;
+      fill(select, state.options.schemes);
+      select.prepend(new Option("沒練", "", true, true));   // 要排第一個且為預設，清空表單才會回到沒練
+      label.append(select);
+      return label;
+    }));
+  }
+  fill($("kind"), state.options.muscle_kinds);
+  fill($("shape"), state.options.shapes);
+  goalFields();
+}
+
+async function load() {
+  state = await api("/api/state?date=" + encodeURIComponent(selected));
+  $("header").textContent = state.header.replace(/^=== .*?\((.*)\) ===/, "$1").trim();
+  renderDay();
+  renderForms();
+}
+
+function go(date) {
+  selected = date === (state && state.today) ? "" : date;
+  $("message").hidden = true;
+  load().catch((err) => say(err.message, true));
+}
+
+function step(days) {
+  const d = new Date($("date").value + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  go(d.toISOString().slice(0, 10));
+}
+
+/* 目標表單：只顯示用得到的欄位 */
+function goalFields() {
+  const form = $("goal");
+  const { direction, metric, kind } = form.elements;
+  const lean = metric.value === "lean";
+  $("kindBox").hidden = !lean;
+  $("muscleBox").hidden = !lean || kind.value === "3";
+  $("shapeBox").hidden = metric.value === "body_fat" && direction.value !== "gain";
+  $("paceBox").hidden = direction.value === "maintain";
+  $("paceLabel").textContent = direction.value === "gain" ? "每日熱量盈餘 kcal" : "每日熱量赤字 kcal (建議 200-500)";
+}
+
+/* keep=false 代表重新推算，不沿用預覽欄位裡的舊數字 */
+async function preview(keep) {
+  const body = fields($("goal"));
+  if (!keep) Object.assign(body, { weight_kg: "", body_fat: "", pace: "" });
+  try {
+    const { preview: result } = await api("/api/goal/preview", body);
+    $("message").hidden = true;
+    const form = $("goal");
+    form.elements.weight_kg.value = result.weight_kg;
+    form.elements.body_fat.value = result.body_fat;
+    form.elements.pace.value = result.pace ?? "";
+    $("reason").textContent = `推算結果 (估計值，${result.reason})，數字可以直接改`;
+    $("description").textContent = result.description;
+    $("daily").textContent = result.daily;
+    $("goalNotes").replaceChildren(...result.notes.map((n) => el("li", n)));
+    $("previewBox").hidden = false;
+  } catch (err) {
+    say(err.message, true);
+  }
+}
+
+async function loadTopics() {
+  const { topics } = await api("/api/knowledge");
+  $("topics").replaceChildren(...topics.map(([title, body]) => {
+    const box = el("details", undefined, "card");
+    box.append(el("summary", title), el("pre", body.replace(/\*\*/g, "")));
+    return box;
+  }));
+}
+
+$("tabs").append(...Object.entries(TABS).map(([key, name]) => {
+  const button = el("button", name);
+  button.type = "button";
+  button.dataset.tab = key;
+  button.onclick = () => show(key);
+  return button;
+}));
+
+$("date").onchange = (e) => go(e.target.value);
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("goToday").onclick = () => go(state.today);
+$("cheat").onchange = async (e) => {
+  if (!await send("/api/cheat", { date: state.day.date, marked: e.target.checked })) e.target.checked = state.day.cheat;
+};
+
+for (const name of ["food", "weight"]) {
+  $(name).onsubmit = (e) => {
+    e.preventDefault();
+    send("/api/" + name, { ...fields(e.target), date: state.day.date }, e.target);
+  };
+}
+$("exercise").onsubmit = (e) => {
+  e.preventDefault();
+  const lifting = {};
+  e.target.querySelectorAll("select[data-part]").forEach((s) => { if (s.value) lifting[s.dataset.part] = s.value; });
+  send("/api/exercise", { ...fields(e.target), lifting, date: state.day.date }, e.target);
+};
+$("profile").onsubmit = (e) => { e.preventDefault(); send("/api/profile", fields(e.target)); };
+$("coach").onsubmit = (e) => { e.preventDefault(); send("/api/coach", fields(e.target)); };
+$("clearCoach").onclick = () => { if (confirm("確定清除教練目標？")) send("/api/coach", { clear: true }); };
+
+$("goal").onsubmit = (e) => { e.preventDefault(); preview(false); };
+$("goal").onchange = (e) => {
+  goalFields();
+  if (!$("previewBox").contains(e.target)) $("previewBox").hidden = true;
+};
+$("recalc").onclick = () => preview(true);
+$("saveGoal").onclick = async () => {
+  if (await send("/api/goal", fields($("goal")))) $("previewBox").hidden = true;
+};
+
+$("export").onclick = async () => {
+  const data = await send("/api/export", {});
+  if (data) location.href = data.download;
+};
+$("clear").onclick = () => {
+  if (confirm("舊記錄會改名備份。確定清空？")) send("/api/clear", { confirm: true });
+};
+
+load().then(() => {
+  show(state.has_profile ? "today" : "profile");
+  if (!state.has_profile) say("第一次使用：請先填好個人資料並儲存，再到「目標」分頁設定目標。");
+  return loadTopics();
+}).catch((err) => say(err.message, true));
+show("today");
+</script>
+</body>
+</html>
